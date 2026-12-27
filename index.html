@@ -23,18 +23,30 @@ const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
 let W,H,DPR,wallSeed=0;
 function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
 const keys={},controlled={x:0,y:0,r:14,hp:100,block:0,blockCd:0,stun:0};
-let ram={x:0,y:0,r:20,vx:0,vy:0,hitCd:0,stun:0,angle:0,rush:0,scan:0,scanCd:30,patrol:0,patrolPoint:null,route:[],routeIndex:0,lastSeen:null,memories:[]},survivors=[],running=false,timeLeft=300,kills=0,move={x:0,y:0},joyId=null;
+let ram={x:0,y:0,r:20,vx:0,vy:0,hitCd:0,stun:0,angle:0,rush:0,scan:0,scanCd:30,patrol:0,patrolPoint:null,route:[],routeIndex:0,routeCd:0,lastSeen:null,memories:[],orbCd:0,orb:null},survivors=[],running=false,timeLeft=300,kills=0,move={x:0,y:0},joyId=null,explosions=[];
 const obstacles=[];
-function buildMap(){obstacles.length=0;const cx=W/2,cy=H/2;const base=Math.min(W,H);
- // base arena walls and a few solid interior geometry shapes
- obstacles.push({x:cx-base*.29,y:cy-base*.18,w:base*.58,h:18});
- obstacles.push({x:cx-base*.29,y:cy+base*.18,w:base*.58,h:18});
+function buildMap(){obstacles.length=0;const cx=W/2,cy=H/2;const base=Math.min(W,H),gate=Math.min(base*.42,Math.max(64,base*.22));
+ // Interior walls leave broad central gates so every part of the arena remains reachable.
+ for(const y of [cy-base*.18,cy+base*.18]){
+  obstacles.push({x:cx-base*.29,y,w:(base*.58-gate)/2,h:18});
+  obstacles.push({x:cx+gate/2,y,w:(base*.58-gate)/2,h:18});
+ }
  obstacles.push({x:cx-base*.18,y:cy-base*.08,w:18,h:base*.16});
  obstacles.push({x:cx+base*.18,y:cy-base*.08,w:18,h:base*.16});
 }
-function reset(){buildMap();ram.x=W*.5;ram.y=24+80;ram.vx=ram.vy=ram.hitCd=ram.stun=ram.rush=0;ram.scan=0;ram.scanCd=30;ram.patrol=0;ram.patrolPoint=null;ram.route=[];ram.routeIndex=0;ram.lastSeen=null;ram.memories=[];kills=0;controlled.x=W*.5;controlled.y=H-100;controlled.hp=100;controlled.block=0;controlled.blockCd=0;controlled.stun=0;survivors.length=0;
- for(let i=0;i<7;i++){let a=i/7*Math.PI*2,r=Math.min(W,H)*.27;survivors.push({x:W*.5+Math.cos(a)*r,y:H*.5+Math.sin(a)*r,r:13,hp:100,block:0,blockCd:0,stun:0,phase:Math.random()*6.28,dead:false})}
- timeLeft=300;running=true;document.getElementById('start').classList.add('hidden');document.getElementById('end').classList.add('hidden');}
+function findFreePoint(preferred,r,occupied=[]){
+  let points=[preferred];
+  for(let radius=36;radius<Math.max(W,H);radius+=36)for(let n=0;n<24;n++){let a=n/24*Math.PI*2;points.push({x:preferred.x+Math.cos(a)*radius,y:preferred.y+Math.sin(a)*radius})}
+  for(let y=36;y<H-36;y+=36)for(let x=36;x<W-36;x+=36)points.push({x,y});
+  for(let p of points){if(!blocked(p.x,p.y,r)&&!occupied.some(o=>Math.hypot(p.x-o.x,p.y-o.y)<r+o.r+28))return p}
+  return {x:W/2,y:H/2};
+}
+function reset(){buildMap();ram.vx=ram.vy=ram.hitCd=ram.stun=ram.rush=0;ram.scan=0;ram.scanCd=30;ram.patrol=0;ram.patrolPoint=null;ram.route=[];ram.routeIndex=0;ram.routeCd=0;ram.lastSeen=null;ram.memories=[];ram.orbCd=0;ram.orb=null;explosions=[];kills=0;survivors.length=0;
+  let occupied=[];
+  let rp=findFreePoint({x:W*.5,y:104},ram.r,occupied);ram.x=rp.x;ram.y=rp.y;occupied.push({x:ram.x,y:ram.y,r:ram.r});
+  let cp=findFreePoint({x:W*.5,y:H-100},14,occupied);controlled.x=cp.x;controlled.y=cp.y;controlled.hp=100;controlled.block=0;controlled.blockCd=0;controlled.stun=0;occupied.push({x:controlled.x,y:controlled.y,r:controlled.r});
+  for(let i=0;i<7;i++){let a=i/7*Math.PI*2,radius=Math.min(W,H)*.27;let sp=findFreePoint({x:W*.5+Math.cos(a)*radius,y:H*.5+Math.sin(a)*radius},13,occupied);survivors.push({x:sp.x,y:sp.y,r:13,hp:100,block:0,blockCd:0,stun:0,phase:Math.random()*6.28,dead:false});occupied.push({x:sp.x,y:sp.y,r:13})}
+  timeLeft=300;running=true;document.getElementById('start').classList.add('hidden');document.getElementById('end').classList.add('hidden');}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function formatTimer(t){let m=Math.floor(Math.max(0,t)/60),s=Math.ceil(Math.max(0,t)%60);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')}
 function toast(t){let e=document.getElementById('toast');e.textContent=t;e.classList.add('show');clearTimeout(toast.t);toast.t=setTimeout(()=>e.classList.remove('show'),750)}
@@ -80,9 +92,20 @@ function update(dt){if(!running)return;timeLeft-=dt;if(timeLeft<=0){finish(true)
  else if(ram.lastSeen&&ram.lastSeen.t>0){nearest=ram.lastSeen}
  if(ram.lastSeen)ram.lastSeen.t=Math.max(0,(ram.lastSeen.t||0)-dt);
  if(!nearest){ram.patrol-=dt;if(ram.patrol<=0||!ram.patrolPoint){ram.patrol=3+Math.random()*3;let tries=0;do{ram.patrolPoint={x:40+Math.random()*Math.max(80,W-80),y:50+Math.random()*Math.max(100,H-100)};tries++}while(blocked(ram.patrolPoint.x,ram.patrolPoint.y,ram.r)&&tries<30)}nearest=ram.patrolPoint}
- ram.hitCd=Math.max(0,ram.hitCd-dt);ram.stun=Math.max(0,ram.stun-dt);if(ram.stun<=0){let d=dist(ram,nearest),step=nextPathStep(ram,nearest);let dx,dy;if(d<170){dx=nearest.x-ram.x;dy=nearest.y-ram.y}else if(step){dx=step.x-ram.x;dy=step.y-ram.y}else{dx=nearest.x-ram.x;dy=nearest.y-ram.y}l=Math.hypot(dx,dy)||1;ram.angle=Math.atan2(dy,dx);let nx=ram.x+dx/l*150*dt,ny=ram.y+dy/l*150*dt;if(!blocked(nx,ram.y,ram.r))ram.x=nx;if(!blocked(ram.x,ny,ram.r))ram.y=ny;
+ ram.hitCd=Math.max(0,ram.hitCd-dt);ram.orbCd=Math.max(0,ram.orbCd-dt);ram.routeCd=Math.max(0,ram.routeCd-dt);ram.stun=Math.max(0,ram.stun-dt);
+ if(ram.stun<=0){let d=dist(ram,nearest);
+ if(ram.routeCd<=0||ram.routeIndex>=ram.route.length){ram.route=findPath(ram,nearest);ram.routeIndex=0;ram.routeCd=.45}
+ while(ram.routeIndex<ram.route.length&&dist(ram,ram.route[ram.routeIndex])<28)ram.routeIndex++;
+ let step=ram.route[ram.routeIndex];let dx,dy;
+ if(d<170&&hasLineOfSight(ram,nearest,ram.r)){dx=nearest.x-ram.x;dy=nearest.y-ram.y}else if(step){dx=step.x-ram.x;dy=step.y-ram.y}else{dx=nearest.x-ram.x;dy=nearest.y-ram.y}
+ const l=Math.hypot(dx,dy)||1;ram.angle=Math.atan2(dy,dx);let nx=ram.x+dx/l*150*dt,ny=ram.y+dy/l*150*dt;if(!blocked(nx,ram.y,ram.r))ram.x=nx;if(!blocked(ram.x,ny,ram.r))ram.y=ny;
   // 25 damage on contact, 3 sec cooldown per victim hit
   for(let s of [controlled,...survivors]){if(s.dead||dist(ram,s)>ram.r+s.r||ram.hitCd>0)continue;let isBlocking=(s===controlled&&controlled.block>0)||(s!==controlled&&s.block>0);if(isBlocking){ram.stun=3;toast('БЛОК УСПЕШЕН — RAM ОГЛУШЁН')}else{s.hp-=25;ram.hitCd=.55;if(s.hp<=0){if(s===controlled)finish(false);else{s.dead=true;kills++}}}}}
+  // Explosive RAM orb
+   if(!ram.orb&&ram.orbCd<=0&&ram.stun<=0&&nearest&&dist(ram,nearest)>110){let dx=nearest.x-ram.x,dy=nearest.y-ram.y,ll=Math.hypot(dx,dy)||1;ram.orb={x:ram.x+dx/ll*26,y:ram.y+dy/ll*26,vx:dx/ll*270,vy:dy/ll*270,r:8};ram.orbCd=7;ram.angle=Math.atan2(dy,dx);toast('RAM КИДАЕТ ШАР')}
+   if(ram.orb){let o=ram.orb,nx=o.x+o.vx*dt,ny=o.y+o.vy*dt;let border=nx<o.r||ny<o.r||nx>W-o.r||ny>H-o.r;let hitWall=border||blocked(nx,ny,o.r);o.x=nx;o.y=ny;if(hitWall){explosions.push({x:o.x,y:o.y,t:.55,r:0});for(let s of [controlled,...survivors])if(!s.dead&&dist(o,s)<76){let isBlock=(s===controlled&&controlled.block>0)||(s!==controlled&&s.block>0);if(isBlock)s.stun=Math.max(s.stun,.8);else{s.hp-=35;if(s.hp<=0){if(s===controlled)finish(false);else{s.dead=true;kills++}}}}ram.orb=null}}
+   for(let e of explosions)e.t-=dt,e.r=82*(1-Math.max(0,e.t)/.55);explosions=explosions.filter(e=>e.t>0);
+ 
  // survivor AI and their block timing
  for(let s of survivors){if(s.dead)continue;s.block=Math.max(0,s.block-dt);s.blockCd=Math.max(0,s.blockCd-dt);s.stun=Math.max(0,s.stun-dt);if(s.stun<=0){let d=dist(ram,s),step=nextPathStep(s,controlled);let dx,dy;if(d<220&&ram.stun<=0){dx=s.x-ram.x;dy=s.y-ram.y}else if(step){dx=step.x-s.x;dy=step.y-s.y}else{dx=controlled.x-s.x;dy=controlled.y-s.y}let l=Math.hypot(dx,dy)||1,nx=s.x+dx/l*(d<220?145:90)*dt,ny=s.y+dy/l*(d<220?145:90)*dt;if(!blocked(nx,s.y,s.r))s.x=nx;if(!blocked(s.x,ny,s.r))s.y=ny;if(d<75&&s.blockCd<=0&&Math.random()<dt*.9){s.block=1;s.blockCd=30}}}
  document.getElementById('alive').textContent=survivors.filter(s=>!s.dead).length+(controlled.hp>0?1:0);document.getElementById('kills').textContent=kills}
@@ -93,7 +116,7 @@ function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#090c12';ctx.fillRect(0,0,
  ctx.save();ctx.translate(controlled.x,controlled.y);ctx.shadowBlur=controlled.block>0?30:12;ctx.shadowColor='#65aaff';ctx.fillStyle=controlled.block>0?'#64a7ff':'#2e85ff';ctx.fillRect(-controlled.r,-controlled.r,controlled.r*2,controlled.r*2);ctx.shadowBlur=0;ctx.fillStyle='#d7e8ff';ctx.fillRect(-6,-6,12,12);ctx.restore();ctx.fillStyle='#111';ctx.fillRect(controlled.x-15,controlled.y+22,30,4);ctx.fillStyle='#4d9cff';ctx.fillRect(controlled.x-15,controlled.y+22,30*Math.max(0,controlled.hp/100),4);
  for(let s of survivors){if(s.dead)continue;ctx.save();ctx.translate(s.x,s.y);ctx.shadowBlur=s.block>0?24:(ram.scan>0?28:8);ctx.shadowColor=ram.scan>0?'#ff9d27':'#5aa0ff';ctx.fillStyle=ram.scan>0?'#ff9d27':(s.block>0?'#64a7ff':'#2e85ff');ctx.fillRect(-s.r,-s.r,s.r*2,s.r*2);ctx.fillStyle='#d7e8ff';ctx.fillRect(-5,-5,10,10);ctx.restore();ctx.fillStyle='#111';ctx.fillRect(s.x-13,s.y+17,26,3);ctx.fillStyle='#4d9cff';ctx.fillRect(s.x-13,s.y+17,26*s.hp/100,3)}
  if(ram.scan>0){ctx.save();ctx.translate(controlled.x,controlled.y);ctx.strokeStyle='#ffb52e';ctx.lineWidth=4;ctx.shadowBlur=26;ctx.shadowColor='#ff8a18';ctx.beginPath();ctx.arc(0,0,controlled.r+8+Math.sin(performance.now()/80)*3,0,Math.PI*2);ctx.stroke();ctx.restore();for(let s of survivors){if(s.dead)continue;ctx.save();ctx.translate(s.x,s.y);ctx.strokeStyle='#ffb52e';ctx.lineWidth=4;ctx.shadowBlur=24;ctx.shadowColor='#ff8a18';ctx.beginPath();ctx.arc(0,0,s.r+8+Math.sin(performance.now()/80)*3,0,Math.PI*2);ctx.stroke();ctx.restore()}}
- ctx.save();ctx.translate(ram.x,ram.y);ctx.rotate(ram.angle);ctx.shadowBlur=26;ctx.shadowColor=ram.scan>0?'#ff8a18':'#ff304e';ctx.fillStyle=ram.stun>0?'#b9c0cc':(ram.scan>0?'#ff8a18':'#ff304e');ctx.beginPath();ctx.moveTo(ram.r,0);ctx.lineTo(-ram.r*.8,-ram.r*.75);ctx.lineTo(-ram.r*.8,ram.r*.75);ctx.closePath();ctx.fill();ctx.restore();ctx.fillStyle='#111';ctx.fillRect(ram.x-22,ram.y+29,44,5);ctx.fillStyle='#fff';ctx.fillRect(ram.x-22,ram.y+29,44*(ram.stun>0?ram.stun/3:1),5);
+ ctx.save();ctx.translate(ram.x,ram.y);ctx.rotate(ram.angle);ctx.shadowBlur=26;ctx.shadowColor=ram.scan>0?'#ff8a18':'#ff304e';ctx.fillStyle=ram.stun>0?'#b9c0cc':(ram.scan>0?'#ff8a18':'#ff304e');ctx.beginPath();ctx.moveTo(ram.r,0);ctx.lineTo(-ram.r*.8,-ram.r*.75);ctx.lineTo(-ram.r*.8,ram.r*.75);ctx.closePath();ctx.fill();ctx.restore();ctx.fillStyle='#111';ctx.fillRect(ram.x-22,ram.y+29,44,5);ctx.fillStyle='#fff';ctx.fillRect(ram.x-22,ram.y+29,44*(ram.stun>0?ram.stun/3:1),5);ctx.save();if(ram.orb){ctx.translate(ram.orb.x,ram.orb.y);ctx.shadowBlur=24;ctx.shadowColor='#ff304e';ctx.fillStyle='#ffb52e';ctx.beginPath();ctx.arc(0,0,ram.orb.r,0,Math.PI*2);ctx.fill()}ctx.restore();for(let e of explosions){ctx.save();ctx.globalAlpha=Math.max(0,e.t/.55);ctx.strokeStyle='#ff6a38';ctx.lineWidth=7;ctx.shadowBlur=30;ctx.shadowColor='#ff304e';ctx.beginPath();ctx.arc(e.x,e.y,e.r,0,Math.PI*2);ctx.stroke();ctx.restore()}
  document.getElementById('timer').textContent=formatTimer(timeLeft);let cd=document.getElementById('cd');cd.style.borderTopColor=controlled.blockCd>0?'#4f9cff':'transparent';cd.style.transform=`rotate(${Math.max(0,1-controlled.blockCd/30)*360}deg)`}
 let last=performance.now();function loop(now){let dt=Math.min(.033,(now-last)/1000);last=now;if(running)update(dt);draw();requestAnimationFrame(loop)}document.getElementById('play').onclick=reset;document.getElementById('again').onclick=reset;requestAnimationFrame(loop);
-</script></script></body></html>
+</script></body></html>
