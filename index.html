@@ -23,7 +23,7 @@ const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');
 let W,H,DPR,wallSeed=0;
 function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight;canvas.width=W*DPR;canvas.height=H*DPR;ctx.setTransform(DPR,0,0,DPR,0,0)}addEventListener('resize',resize);resize();
 const keys={},controlled={x:0,y:0,r:14,hp:100,block:0,blockCd:0,stun:0};
-let ram={x:0,y:0,r:20,vx:0,vy:0,hitCd:0,stun:0,angle:0,rush:0},survivors=[],running=false,timeLeft=300,kills=0,move={x:0,y:0},joyId=null;
+let ram={x:0,y:0,r:20,vx:0,vy:0,hitCd:0,stun:0,angle:0,rush:0,scan:0,scanCd:30,patrol:0,patrolPoint:null,route:[],routeIndex:0,lastSeen:null,memories:[]},survivors=[],running=false,timeLeft=300,kills=0,move={x:0,y:0},joyId=null;
 const obstacles=[];
 function buildMap(){obstacles.length=0;const cx=W/2,cy=H/2;const base=Math.min(W,H);
  // base arena walls and a few solid interior geometry shapes
@@ -32,7 +32,7 @@ function buildMap(){obstacles.length=0;const cx=W/2,cy=H/2;const base=Math.min(W
  obstacles.push({x:cx-base*.18,y:cy-base*.08,w:18,h:base*.16});
  obstacles.push({x:cx+base*.18,y:cy-base*.08,w:18,h:base*.16});
 }
-function reset(){buildMap();ram.x=W*.5;ram.y=24+80;ram.vx=ram.vy=ram.hitCd=ram.stun=ram.rush=0;kills=0;controlled.x=W*.5;controlled.y=H-100;controlled.hp=100;controlled.block=0;controlled.blockCd=0;controlled.stun=0;survivors.length=0;
+function reset(){buildMap();ram.x=W*.5;ram.y=24+80;ram.vx=ram.vy=ram.hitCd=ram.stun=ram.rush=0;ram.scan=0;ram.scanCd=30;ram.patrol=0;ram.patrolPoint=null;ram.route=[];ram.routeIndex=0;ram.lastSeen=null;ram.memories=[];kills=0;controlled.x=W*.5;controlled.y=H-100;controlled.hp=100;controlled.block=0;controlled.blockCd=0;controlled.stun=0;survivors.length=0;
  for(let i=0;i<7;i++){let a=i/7*Math.PI*2,r=Math.min(W,H)*.27;survivors.push({x:W*.5+Math.cos(a)*r,y:H*.5+Math.sin(a)*r,r:13,hp:100,block:0,blockCd:0,stun:0,phase:Math.random()*6.28,dead:false})}
  timeLeft=300;running=true;document.getElementById('start').classList.add('hidden');document.getElementById('end').classList.add('hidden');}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
@@ -48,17 +48,38 @@ document.getElementById('blockBtn').addEventListener('touchstart',e=>{e.preventD
 function circleRect(cx,cy,cr,r){let x=Math.max(r.x,Math.min(cx,r.x+r.w)),y=Math.max(r.y,Math.min(cy,r.y+r.h));return Math.hypot(cx-x,cy-y)<cr}
 function blocked(x,y,r){if(x-r<18||x+r>W-18||y-r<18||y+r>H-18)return true;for(const o of obstacles)if(circleRect(x,y,r,o))return true;return false}
 function gridPoint(x,y){return {x:Math.round(x/36)*36,y:Math.round(y/36)*36}}
-// lightweight grid pathfinding for obstacle navigation
-function nextPathStep(from,to){const cell=36,cols=Math.ceil(W/cell),rows=Math.ceil(H/cell);let sx=Math.max(0,Math.min(cols-1,Math.floor(from.x/cell))),sy=Math.max(0,Math.min(rows-1,Math.floor(from.y/cell)));let tx=Math.max(0,Math.min(cols-1,Math.floor(to.x/cell))),ty=Math.max(0,Math.min(rows-1,Math.floor(to.y/cell)));let q=[[sx,sy]],seen=new Uint8Array(cols*rows),prev=new Int32Array(cols*rows);prev.fill(-1);seen[sy*cols+sx]=1;const dirs=[[1,0],[-1,0],[0,1],[0,-1],[1,1],[-1,1],[1,-1],[-1,-1]];let idx=0;
- while(idx<q.length){let [x,y]=q[idx++];if(x===tx&&y===ty)break;for(let [dx,dy]of dirs){let nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=cols||ny>=rows)continue;let ni=ny*cols+nx;if(seen[ni]||blocked(nx*cell,ny*cell,10))continue;seen[ni]=1;prev[ni]=y*cols+x;q.push([nx,ny])}}
- let ti=ty*cols+tx;if(!seen[ti])return null;let ci=ti,pi=prev[ci];while(pi>=0&&prev[pi]>=0){ci=pi;pi=prev[ci]}return {x:ci%cols*cell,y:Math.floor(ci/cols)*cell}
+// Improved A* grid pathfinding: 4-way orthogonal routes, corner safety and smoothing.
+function findPath(from,to){
+ const cell=36,cols=Math.ceil(W/cell),rows=Math.ceil(H/cell);
+ const sx=Math.max(0,Math.min(cols-1,Math.floor(from.x/cell))),sy=Math.max(0,Math.min(rows-1,Math.floor(from.y/cell)));
+ let tx=Math.max(0,Math.min(cols-1,Math.floor(to.x/cell))),ty=Math.max(0,Math.min(rows-1,Math.floor(to.y/cell)));
+ if(blocked(tx*cell,ty*cell,ram.r)){let found=false;for(let r=1;r<5&&!found;r++)for(let yy=-r;yy<=r&&!found;yy++)for(let xx=-r;xx<=r&&!found;xx++){let nx=tx+xx,ny=ty+yy;if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&!blocked(nx*cell,ny*cell,ram.r)){tx=nx;ty=ny;found=true}}}
+ const open=[sy*cols+sx],came=new Int32Array(cols*rows),g=new Float32Array(cols*rows),closed=new Uint8Array(cols*rows);came.fill(-1);g.fill(Infinity);g[sy*cols+sx]=0;
+ const h=(x,y)=>Math.abs(tx-x)+Math.abs(ty-y);
+ while(open.length){let best=0;for(let i=1;i<open.length;i++){let a=open[i],b=open[best];let ax=a%cols,ay=a/cols|0,bx=b%cols,by=b/cols|0;if(g[a]+h(ax,ay)<g[b]+h(bx,by))best=i}let ci=open.splice(best,1)[0];if(ci===ty*cols+tx)break;closed[ci]=1;let cx=ci%cols,cy=ci/cols|0;
+  for(let [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=cols||ny>=rows)continue;let ni=ny*cols+nx;if(closed[ni]||blocked(nx*cell,ny*cell,ram.r))continue;let ng=g[ci]+1;if(ng<g[ni]){came[ni]=ci;g[ni]=ng;open.push(ni)}}}
+ let ti=ty*cols+tx;if(came[ti]===-1&&ti!==sy*cols+sx)return [];
+ let path=[],ci=ti;while(ci>=0&&ci!==sy*cols+sx){path.push({x:(ci%cols)*cell,y:(ci/cols|0)*cell});ci=came[ci]}path.reverse();
+ // line-of-sight smoothing removes unnecessary grid waypoints
+ let result=[];for(let i=0;i<path.length;i++){let candidate=path[i];while(i+1<path.length){let a=result.length?result[result.length-1]:from,b=path[i+1];if(hasLineOfSight(a,b,ram.r))i++;else break}result.push(candidate)}return result;
 }
+function hasLineOfSight(a,b,r){let dx=b.x-a.x,dy=b.y-a.y,steps=Math.ceil(Math.hypot(dx,dy)/12);for(let i=0;i<=steps;i++){let t=i/steps,x=a.x+dx*t,y=a.y+dy*t;if(blocked(x,y,r))return false}return true}
+function nextPathStep(from,to){let path=findPath(from,to);return path[0]||null}
 function update(dt){if(!running)return;timeLeft-=dt;if(timeLeft<=0){finish(true);return}
  // player Block
  controlled.block=Math.max(0,controlled.block-dt);controlled.blockCd=Math.max(0,controlled.blockCd-dt);controlled.stun=Math.max(0,controlled.stun-dt);
  if(controlled.stun<=0){let ax=(keys.d||keys.arrowright?1:0)-(keys.a||keys.arrowleft?1:0)+move.x,ay=(keys.s||keys.arrowdown?1:0)-(keys.w||keys.arrowup?1:0)+move.y,l=Math.hypot(ax,ay)||1;if(l>1){ax/=l;ay/=l}let nx=controlled.x+ax*175*dt,ny=controlled.y+ay*175*dt;if(!blocked(nx,controlled.y,controlled.r))controlled.x=nx;if(!blocked(controlled.x,ny,controlled.r))controlled.y=ny}
  // RAM chooses nearest living survivor and uses grid pathfinding around walls
- let targets=[controlled,...survivors.filter(s=>!s.dead)].filter(t=>t&&(!t.dead||t===controlled));let nearest=targets[0];for(let t of targets)if(dist(ram,t)<dist(ram,nearest))nearest=t;
+ ram.scan=Math.max(0,ram.scan-dt);ram.scanCd=Math.max(0,ram.scanCd-dt);
+ if(ram.scanCd<=0&&ram.scan<=0){ram.scan=4;ram.scanCd=30;toast('СКАНИРОВАНИЕ АКТИВНО')}
+ let living=[controlled,...survivors.filter(s=>!s.dead)].filter(t=>t&&(!t.dead||t===controlled)),visible=[];
+ for(let t of living){let d=dist(ram,t),ang=Math.atan2(t.y-ram.y,t.x-ram.x),diff=Math.abs(((ang-ram.angle+Math.PI*3)%(Math.PI*2))-Math.PI);if(d<230&&diff<Math.PI*.48&&hasLineOfSight(ram,t,ram.r))visible.push(t)}
+ let nearest=null;
+ if(ram.scan>0){nearest=visible[0]||living[0];if(nearest)ram.lastSeen={x:nearest.x,y:nearest.y,t:8}}
+ else if(visible.length){nearest=visible[0];for(let t of visible)if(dist(ram,t)<dist(ram,nearest))nearest=t;if(nearest)ram.lastSeen={x:nearest.x,y:nearest.y,t:8}}
+ else if(ram.lastSeen&&ram.lastSeen.t>0){nearest=ram.lastSeen}
+ if(ram.lastSeen)ram.lastSeen.t=Math.max(0,(ram.lastSeen.t||0)-dt);
+ if(!nearest){ram.patrol-=dt;if(ram.patrol<=0||!ram.patrolPoint){ram.patrol=3+Math.random()*3;let tries=0;do{ram.patrolPoint={x:40+Math.random()*Math.max(80,W-80),y:50+Math.random()*Math.max(100,H-100)};tries++}while(blocked(ram.patrolPoint.x,ram.patrolPoint.y,ram.r)&&tries<30)}nearest=ram.patrolPoint}
  ram.hitCd=Math.max(0,ram.hitCd-dt);ram.stun=Math.max(0,ram.stun-dt);if(ram.stun<=0){let d=dist(ram,nearest),step=nextPathStep(ram,nearest);let dx,dy;if(d<170){dx=nearest.x-ram.x;dy=nearest.y-ram.y}else if(step){dx=step.x-ram.x;dy=step.y-ram.y}else{dx=nearest.x-ram.x;dy=nearest.y-ram.y}l=Math.hypot(dx,dy)||1;ram.angle=Math.atan2(dy,dx);let nx=ram.x+dx/l*150*dt,ny=ram.y+dy/l*150*dt;if(!blocked(nx,ram.y,ram.r))ram.x=nx;if(!blocked(ram.x,ny,ram.r))ram.y=ny;
   // 25 damage on contact, 3 sec cooldown per victim hit
   for(let s of [controlled,...survivors]){if(s.dead||dist(ram,s)>ram.r+s.r||ram.hitCd>0)continue;let isBlocking=(s===controlled&&controlled.block>0)||(s!==controlled&&s.block>0);if(isBlocking){ram.stun=3;toast('БЛОК УСПЕШЕН — RAM ОГЛУШЁН')}else{s.hp-=25;ram.hitCd=.55;if(s.hp<=0){if(s===controlled)finish(false);else{s.dead=true;kills++}}}}}
@@ -70,8 +91,9 @@ function draw(){ctx.clearRect(0,0,W,H);ctx.fillStyle='#090c12';ctx.fillRect(0,0,
  ctx.fillStyle='#263043';ctx.strokeStyle='#46536b';ctx.lineWidth=2;for(let o of obstacles){ctx.fillRect(o.x,o.y,o.w,o.h);ctx.strokeRect(o.x,o.y,o.w,o.h)}
  // controlled Block
  ctx.save();ctx.translate(controlled.x,controlled.y);ctx.shadowBlur=controlled.block>0?30:12;ctx.shadowColor='#65aaff';ctx.fillStyle=controlled.block>0?'#64a7ff':'#2e85ff';ctx.fillRect(-controlled.r,-controlled.r,controlled.r*2,controlled.r*2);ctx.shadowBlur=0;ctx.fillStyle='#d7e8ff';ctx.fillRect(-6,-6,12,12);ctx.restore();ctx.fillStyle='#111';ctx.fillRect(controlled.x-15,controlled.y+22,30,4);ctx.fillStyle='#4d9cff';ctx.fillRect(controlled.x-15,controlled.y+22,30*Math.max(0,controlled.hp/100),4);
- for(let s of survivors){if(s.dead)continue;ctx.save();ctx.translate(s.x,s.y);ctx.shadowBlur=s.block>0?24:8;ctx.shadowColor='#5aa0ff';ctx.fillStyle=s.block>0?'#64a7ff':'#2e85ff';ctx.fillRect(-s.r,-s.r,s.r*2,s.r*2);ctx.fillStyle='#d7e8ff';ctx.fillRect(-5,-5,10,10);ctx.restore();ctx.fillStyle='#111';ctx.fillRect(s.x-13,s.y+17,26,3);ctx.fillStyle='#4d9cff';ctx.fillRect(s.x-13,s.y+17,26*s.hp/100,3)}
- ctx.save();ctx.translate(ram.x,ram.y);ctx.rotate(ram.angle);ctx.shadowBlur=22;ctx.shadowColor='#ff304e';ctx.fillStyle=ram.stun>0?'#b9c0cc':'#ff304e';ctx.beginPath();ctx.moveTo(ram.r,0);ctx.lineTo(-ram.r*.8,-ram.r*.75);ctx.lineTo(-ram.r*.8,ram.r*.75);ctx.closePath();ctx.fill();ctx.restore();ctx.fillStyle='#111';ctx.fillRect(ram.x-22,ram.y+29,44,5);ctx.fillStyle='#fff';ctx.fillRect(ram.x-22,ram.y+29,44*(ram.stun>0?ram.stun/3:1),5);
+ for(let s of survivors){if(s.dead)continue;ctx.save();ctx.translate(s.x,s.y);ctx.shadowBlur=s.block>0?24:(ram.scan>0?28:8);ctx.shadowColor=ram.scan>0?'#ff9d27':'#5aa0ff';ctx.fillStyle=ram.scan>0?'#ff9d27':(s.block>0?'#64a7ff':'#2e85ff');ctx.fillRect(-s.r,-s.r,s.r*2,s.r*2);ctx.fillStyle='#d7e8ff';ctx.fillRect(-5,-5,10,10);ctx.restore();ctx.fillStyle='#111';ctx.fillRect(s.x-13,s.y+17,26,3);ctx.fillStyle='#4d9cff';ctx.fillRect(s.x-13,s.y+17,26*s.hp/100,3)}
+ if(ram.scan>0){ctx.save();ctx.translate(controlled.x,controlled.y);ctx.strokeStyle='#ffb52e';ctx.lineWidth=4;ctx.shadowBlur=26;ctx.shadowColor='#ff8a18';ctx.beginPath();ctx.arc(0,0,controlled.r+8+Math.sin(performance.now()/80)*3,0,Math.PI*2);ctx.stroke();ctx.restore();for(let s of survivors){if(s.dead)continue;ctx.save();ctx.translate(s.x,s.y);ctx.strokeStyle='#ffb52e';ctx.lineWidth=4;ctx.shadowBlur=24;ctx.shadowColor='#ff8a18';ctx.beginPath();ctx.arc(0,0,s.r+8+Math.sin(performance.now()/80)*3,0,Math.PI*2);ctx.stroke();ctx.restore()}}
+ ctx.save();ctx.translate(ram.x,ram.y);ctx.rotate(ram.angle);ctx.shadowBlur=26;ctx.shadowColor=ram.scan>0?'#ff8a18':'#ff304e';ctx.fillStyle=ram.stun>0?'#b9c0cc':(ram.scan>0?'#ff8a18':'#ff304e');ctx.beginPath();ctx.moveTo(ram.r,0);ctx.lineTo(-ram.r*.8,-ram.r*.75);ctx.lineTo(-ram.r*.8,ram.r*.75);ctx.closePath();ctx.fill();ctx.restore();ctx.fillStyle='#111';ctx.fillRect(ram.x-22,ram.y+29,44,5);ctx.fillStyle='#fff';ctx.fillRect(ram.x-22,ram.y+29,44*(ram.stun>0?ram.stun/3:1),5);
  document.getElementById('timer').textContent=formatTimer(timeLeft);let cd=document.getElementById('cd');cd.style.borderTopColor=controlled.blockCd>0?'#4f9cff':'transparent';cd.style.transform=`rotate(${Math.max(0,1-controlled.blockCd/30)*360}deg)`}
 let last=performance.now();function loop(now){let dt=Math.min(.033,(now-last)/1000);last=now;if(running)update(dt);draw();requestAnimationFrame(loop)}document.getElementById('play').onclick=reset;document.getElementById('again').onclick=reset;requestAnimationFrame(loop);
 </script></script></body></html>
