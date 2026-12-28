@@ -25,14 +25,21 @@ function resize(){DPR=Math.min(devicePixelRatio||1,2);W=innerWidth;H=innerHeight
 const keys={},controlled={x:0,y:0,r:14,hp:100,block:0,blockCd:0,stun:0};
 let ram={x:0,y:0,r:20,vx:0,vy:0,hitCd:0,stun:0,angle:0,rush:0,scan:0,scanCd:30,patrol:0,patrolPoint:null,route:[],routeIndex:0,routeCd:0,lastSeen:null,memories:[],orbCd:0,orb:null},survivors=[],running=false,timeLeft=300,kills=0,move={x:0,y:0},joyId=null,explosions=[];
 const obstacles=[];
-function buildMap(){obstacles.length=0;const cx=W/2,cy=H/2;const base=Math.min(W,H),gate=Math.min(base*.42,Math.max(64,base*.22));
- // Interior walls leave broad central gates so every part of the arena remains reachable.
- for(const y of [cy-base*.18,cy+base*.18]){
-  obstacles.push({x:cx-base*.29,y,w:(base*.58-gate)/2,h:18});
-  obstacles.push({x:cx+gate/2,y,w:(base*.58-gate)/2,h:18});
+let survivorSpawnPoints=[],killerSpawnPoint=null,navGridCache={};
+function buildMap(){obstacles.length=0;navGridCache={};const cx=W/2,cy=H/2,base=Math.min(W,H),wall=16;
+ // Offset split walls form a small maze, with wide alternating gates and open outer lanes.
+ const rows=[{y:cy-base*.22,gate:-base*.035},{y:cy+base*.22,gate:base*.045}];
+ for(const row of rows){const left=cx-base*.38,right=cx+base*.38,gateW=base*.20,gx=cx+row.gate;
+  obstacles.push({x:left,y:row.y,w:Math.max(0,gx-gateW/2-left),h:wall});
+  obstacles.push({x:gx+gateW/2,y:row.y,w:Math.max(0,right-(gx+gateW/2)),h:wall});
  }
- obstacles.push({x:cx-base*.18,y:cy-base*.08,w:18,h:base*.16});
- obstacles.push({x:cx+base*.18,y:cy-base*.08,w:18,h:base*.16});
+ // Short offset dividers create cover without sealing any route between arena sectors.
+ obstacles.push({x:cx-base*.22,y:cy-base*.08,w:wall,h:base*.24});
+ obstacles.push({x:cx+base*.20,y:cy-base*.16,w:wall,h:base*.24});
+ obstacles.push({x:cx-base*.06,y:cy+base*.12,w:base*.12,h:wall});
+ // Three fixed survivor zones and one fixed killer spawn, scaled to the current viewport.
+ survivorSpawnPoints=[{x:W*.12,y:H*.50},{x:W*.88,y:H*.50},{x:W*.50,y:H*.84}];
+ killerSpawnPoint={x:W*.50,y:H*.13};
 }
 function findFreePoint(preferred,r,occupied=[]){
   let points=[preferred];
@@ -43,9 +50,9 @@ function findFreePoint(preferred,r,occupied=[]){
 }
 function reset(){buildMap();ram.vx=ram.vy=ram.hitCd=ram.stun=ram.rush=0;ram.scan=0;ram.scanCd=30;ram.patrol=0;ram.patrolPoint=null;ram.route=[];ram.routeIndex=0;ram.routeCd=0;ram.lastSeen=null;ram.memories=[];ram.orbCd=0;ram.orb=null;explosions=[];kills=0;survivors.length=0;
   let occupied=[];
-  let rp=findFreePoint({x:W*.5,y:104},ram.r,occupied);ram.x=rp.x;ram.y=rp.y;occupied.push({x:ram.x,y:ram.y,r:ram.r});
-  let cp=findFreePoint({x:W*.5,y:H-100},14,occupied);controlled.x=cp.x;controlled.y=cp.y;controlled.hp=100;controlled.block=0;controlled.blockCd=0;controlled.stun=0;occupied.push({x:controlled.x,y:controlled.y,r:controlled.r});
-  for(let i=0;i<7;i++){let a=i/7*Math.PI*2,radius=Math.min(W,H)*.27;let sp=findFreePoint({x:W*.5+Math.cos(a)*radius,y:H*.5+Math.sin(a)*radius},13,occupied);survivors.push({x:sp.x,y:sp.y,r:13,hp:100,block:0,blockCd:0,stun:0,phase:Math.random()*6.28,dead:false});occupied.push({x:sp.x,y:sp.y,r:13})}
+  let rp=findFreePoint(killerSpawnPoint,ram.r,occupied);ram.x=rp.x;ram.y=rp.y;occupied.push({x:ram.x,y:ram.y,r:ram.r});
+  let cp=findFreePoint(survivorSpawnPoints[0],14,occupied);controlled.x=cp.x;controlled.y=cp.y;controlled.hp=100;controlled.block=0;controlled.blockCd=0;controlled.stun=0;occupied.push({x:controlled.x,y:controlled.y,r:controlled.r});
+  for(let i=0;i<7;i++){let anchor=survivorSpawnPoints[i%survivorSpawnPoints.length],sp=findFreePoint(anchor,13,occupied);survivors.push({x:sp.x,y:sp.y,r:13,hp:100,block:0,blockCd:0,stun:0,phase:Math.random()*6.28,dead:false,route:[],routeIndex:0,routeCd:0,routeTarget:null});occupied.push({x:sp.x,y:sp.y,r:13})}
   timeLeft=300;running=true;document.getElementById('start').classList.add('hidden');document.getElementById('end').classList.add('hidden');}
 function dist(a,b){return Math.hypot(a.x-b.x,a.y-b.y)}
 function formatTimer(t){let m=Math.floor(Math.max(0,t)/60),s=Math.ceil(Math.max(0,t)%60);return String(m).padStart(2,'0')+':'+String(s).padStart(2,'0')}
@@ -59,24 +66,17 @@ addEventListener('keydown',e=>{keys[e.key.toLowerCase()]=true;if(e.key==='e'||e.
 document.getElementById('blockBtn').addEventListener('touchstart',e=>{e.preventDefault();activateBlock()});
 function circleRect(cx,cy,cr,r){let x=Math.max(r.x,Math.min(cx,r.x+r.w)),y=Math.max(r.y,Math.min(cy,r.y+r.h));return Math.hypot(cx-x,cy-y)<cr}
 function blocked(x,y,r){if(x-r<18||x+r>W-18||y-r<18||y+r>H-18)return true;for(const o of obstacles)if(circleRect(x,y,r,o))return true;return false}
-function gridPoint(x,y){return {x:Math.round(x/36)*36,y:Math.round(y/36)*36}}
-// Improved A* grid pathfinding: 4-way orthogonal routes, corner safety and smoothing.
-function findPath(from,to){
- const cell=36,cols=Math.ceil(W/cell),rows=Math.ceil(H/cell);
- const sx=Math.max(0,Math.min(cols-1,Math.floor(from.x/cell))),sy=Math.max(0,Math.min(rows-1,Math.floor(from.y/cell)));
- let tx=Math.max(0,Math.min(cols-1,Math.floor(to.x/cell))),ty=Math.max(0,Math.min(rows-1,Math.floor(to.y/cell)));
- if(blocked(tx*cell,ty*cell,ram.r)){let found=false;for(let r=1;r<5&&!found;r++)for(let yy=-r;yy<=r&&!found;yy++)for(let xx=-r;xx<=r&&!found;xx++){let nx=tx+xx,ny=ty+yy;if(nx>=0&&ny>=0&&nx<cols&&ny<rows&&!blocked(nx*cell,ny*cell,ram.r)){tx=nx;ty=ny;found=true}}}
- const open=[sy*cols+sx],came=new Int32Array(cols*rows),g=new Float32Array(cols*rows),closed=new Uint8Array(cols*rows);came.fill(-1);g.fill(Infinity);g[sy*cols+sx]=0;
- const h=(x,y)=>Math.abs(tx-x)+Math.abs(ty-y);
- while(open.length){let best=0;for(let i=1;i<open.length;i++){let a=open[i],b=open[best];let ax=a%cols,ay=a/cols|0,bx=b%cols,by=b/cols|0;if(g[a]+h(ax,ay)<g[b]+h(bx,by))best=i}let ci=open.splice(best,1)[0];if(ci===ty*cols+tx)break;closed[ci]=1;let cx=ci%cols,cy=ci/cols|0;
-  for(let [dx,dy]of [[1,0],[-1,0],[0,1],[0,-1]]){let nx=cx+dx,ny=cy+dy;if(nx<0||ny<0||nx>=cols||ny>=rows)continue;let ni=ny*cols+nx;if(closed[ni]||blocked(nx*cell,ny*cell,ram.r))continue;let ng=g[ci]+1;if(ng<g[ni]){came[ni]=ci;g[ni]=ng;open.push(ni)}}}
- let ti=ty*cols+tx;if(came[ti]===-1&&ti!==sy*cols+sx)return [];
- let path=[],ci=ti;while(ci>=0&&ci!==sy*cols+sx){path.push({x:(ci%cols)*cell,y:(ci/cols|0)*cell});ci=came[ci]}path.reverse();
- // line-of-sight smoothing removes unnecessary grid waypoints
- let result=[];for(let i=0;i<path.length;i++){let candidate=path[i];while(i+1<path.length){let a=result.length?result[result.length-1]:from,b=path[i+1];if(hasLineOfSight(a,b,ram.r))i++;else break}result.push(candidate)}return result;
-}
-function hasLineOfSight(a,b,r){let dx=b.x-a.x,dy=b.y-a.y,steps=Math.ceil(Math.hypot(dx,dy)/12);for(let i=0;i<=steps;i++){let t=i/steps,x=a.x+dx*t,y=a.y+dy*t;if(blocked(x,y,r))return false}return true}
-function nextPathStep(from,to){let path=findPath(from,to);return path[0]||null}
+const NAV_CELL=32,NAV_DIRECTIONS=[[1,0,1],[-1,0,1],[0,1,1],[0,-1,1],[1,1,Math.SQRT2],[1,-1,Math.SQRT2],[-1,1,Math.SQRT2],[-1,-1,Math.SQRT2]];
+function navGrid(radius){const key=`${W}:${H}:${radius}`;if(navGridCache[key])return navGridCache[key];const origin=18+radius+2,cols=Math.max(1,Math.floor((W-18-radius-origin)/NAV_CELL)+1),rows=Math.max(1,Math.floor((H-18-radius-origin)/NAV_CELL)+1),walkable=new Uint8Array(cols*rows);let id=0;for(let y=0;y<rows;y++)for(let x=0;x<cols;x++,id++)walkable[id]=blocked(origin+x*NAV_CELL,origin+y*NAV_CELL,radius)?0:1;return navGridCache[key]={origin,cols,rows,walkable,radius}}
+function nearestNavNode(grid,p){let best=-1,bestD=Infinity;for(let y=0;y<grid.rows;y++)for(let x=0;x<grid.cols;x++){let id=y*grid.cols+x;if(!grid.walkable[id])continue;let d=(grid.origin+x*NAV_CELL-p.x)**2+(grid.origin+y*NAV_CELL-p.y)**2;if(d<bestD){bestD=d;best=id}}return best}
+function heapPush(heap,node){let i=heap.length;heap.push(node);while(i){let p=(i-1)>>1;if(heap[p].f<=node.f)break;heap[i]=heap[p];i=p}heap[i]=node}
+function heapPop(heap){const first=heap[0],last=heap.pop();if(heap.length){let i=0;while(true){let l=i*2+1,r=l+1;if(l>=heap.length)break;let c=r<heap.length&&heap[r].f<heap[l].f?r:l;if(heap[c].f>=last.f)break;heap[i]=heap[c];i=c}heap[i]=last}return first}
+// 8-way A*: clearance-aware nodes, no diagonal corner cutting, octile heuristic and LOS smoothing.
+function findPath(from,to,radius=ram.r){if(hasLineOfSight(from,to,radius))return [to];const grid=navGrid(radius),{cols,rows,walkable}=grid,start=nearestNavNode(grid,from),goal=nearestNavNode(grid,to);if(start<0||goal<0)return [];if(start===goal)return [to];const total=cols*rows,came=new Int32Array(total),cost=new Float32Array(total),closed=new Uint8Array(total);came.fill(-1);cost.fill(Infinity);cost[start]=0;const gx=goal%cols,gy=(goal/cols)|0,heuristic=(x,y)=>{let dx=Math.abs(gx-x),dy=Math.abs(gy-y);return Math.max(dx,dy)+(Math.SQRT2-1)*Math.min(dx,dy)};let open=[];heapPush(open,{id:start,f:heuristic(start%cols,(start/cols)|0)});
+ while(open.length){let current=heapPop(open).id;if(closed[current])continue;if(current===goal)break;closed[current]=1;let x=current%cols,y=(current/cols)|0;for(const [dx,dy,stepCost]of NAV_DIRECTIONS){let nx=x+dx,ny=y+dy;if(nx<0||ny<0||nx>=cols||ny>=rows)continue;let next=ny*cols+nx;if(!walkable[next]||closed[next])continue;if(dx&&dy&&(!walkable[y*cols+nx]||!walkable[ny*cols+x]))continue;let nextCost=cost[current]+stepCost;if(nextCost<cost[next]){cost[next]=nextCost;came[next]=current;heapPush(open,{id:next,f:nextCost+heuristic(nx,ny)})}}}
+ if(came[goal]<0)return [];let raw=[],node=goal;while(node!==start){raw.push({x:grid.origin+(node%cols)*NAV_CELL,y:grid.origin+((node/cols)|0)*NAV_CELL});node=came[node];if(node<0)return []}raw.reverse();let smooth=[],anchor=from,i=0;while(i<raw.length){if(hasLineOfSight(anchor,to,radius)){smooth.push(to);return smooth}let far=i;for(let j=i+1;j<raw.length;j++){if(hasLineOfSight(anchor,raw[j],radius))far=j;else break}smooth.push(raw[far]);anchor=raw[far];i=far+1}if(hasLineOfSight(anchor,to,radius))smooth.push(to);return smooth}
+function hasLineOfSight(a,b,r){let dx=b.x-a.x,dy=b.y-a.y,d=Math.hypot(dx,dy);if(d<.1)return !blocked(a.x,a.y,r);let steps=Math.ceil(d/8);for(let i=0;i<=steps;i++){let t=i/steps;if(blocked(a.x+dx*t,a.y+dy*t,r))return false}return true}
+function getPathStep(actor,target,dt,interval=.45){actor.routeCd=Math.max(0,(actor.routeCd||0)-dt);if(actor.routeCd<=0||!actor.routeTarget||dist(actor.routeTarget,target)>38||actor.routeIndex>=(actor.route||[]).length){actor.route=findPath(actor,target,actor.r);actor.routeIndex=0;actor.routeTarget={x:target.x,y:target.y};actor.routeCd=interval}while(actor.routeIndex<actor.route.length&&dist(actor,actor.route[actor.routeIndex])<20)actor.routeIndex++;return actor.route[actor.routeIndex]||null}
 function update(dt){if(!running)return;timeLeft-=dt;if(timeLeft<=0){finish(true);return}
  // player Block
  controlled.block=Math.max(0,controlled.block-dt);controlled.blockCd=Math.max(0,controlled.blockCd-dt);controlled.stun=Math.max(0,controlled.stun-dt);
