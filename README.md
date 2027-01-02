@@ -1,18 +1,11 @@
 # PlayGround
 
 <!-- omgithub:readme:start -->
-## 🚀 Build, play, and remix with OMGithub
+## Games
 
-**Created using [OMGithub.com](https://go.ondev.store/).**
+No public games yet.
 
-[![OMGithub](https://img.shields.io/badge/OMGithub-Open%20project-orange?style=for-the-badge)](https://go.ondev.store/lectorpwned-max/PlayGround)
-[![GitHub](https://img.shields.io/badge/GitHub-Source-181717?logo=github&style=for-the-badge)](https://github.com/lectorpwned-max/PlayGround)
+---
 
-- 🎮 [Open the project](https://go.ondev.store/lectorpwned-max/PlayGround).
-- ✨ [Remix this project](https://go.ondev.store/lectorpwned-max/PlayGround?remix=1).
-- 💻 [Explore the source](https://github.com/lectorpwned-max/PlayGround).
-- 🛠️ [Check build runs](https://github.com/lectorpwned-max/PlayGround/actions).
-- 🐛 [Report an issue](https://github.com/lectorpwned-max/PlayGround/issues).
-- 👤 [Explore the creator's projects](https://go.ondev.store/lectorpwned-max).
-- 🌍 [Create with OMGithub](https://go.ondev.store/).
+> PlayGround by [lectorpwned-max](https://github.com/lectorpwned-max) · Built with [OmGithub](https://omgithub.com)
 <!-- omgithub:readme:end -->
