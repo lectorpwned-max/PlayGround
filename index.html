@@ -1,0 +1,63 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no">
+<title>Night Shift 3D</title>
+<style>
+*{box-sizing:border-box}html,body{width:100%;height:100%;margin:0;overflow:hidden;background:#050607;color:#ddd;font-family:"Courier New",monospace}canvas{display:block;width:100%;height:100%}
+#hud{position:absolute;inset:0;pointer-events:none;text-shadow:2px 2px #000}.top{position:absolute;left:20px;right:20px;top:16px;display:flex;justify-content:space-between;font-size:18px;font-weight:bold;color:#cdd0c8}.bars{position:absolute;left:18px;bottom:20px;width:150px}.bar{height:10px;border:2px solid #4a4a4a;margin-top:6px;background:#111}.bar i{display:block;height:100%;background:#aee0a2;transition:.3s}
+#controls{position:absolute;right:18px;bottom:18px;display:flex;gap:10px;pointer-events:auto}.switch{width:70px;height:78px;border:3px solid #777;background:rgba(18,20,21,.9);color:#fff;text-align:center;padding-top:9px;font-size:11px;cursor:pointer;user-select:none}.switch b{display:block;margin:8px auto 0;width:28px;height:28px;border:3px solid #777;border-radius:50%;background:#222}.switch.on b{background:#a9e6b0;border-color:#dfffe3;box-shadow:0 0 15px #8fe09b}.switch.hot{border-color:#b84b43}
+#cameraBtn{position:absolute;right:18px;top:70px;pointer-events:auto;border:2px solid #777;background:#111;color:#eee;padding:12px 14px;cursor:pointer;font-family:inherit}
+#monitor{position:absolute;inset:12%;display:none;border:8px solid #171b1c;background:#050805;box-shadow:inset 0 0 80px #000;overflow:hidden}.scan:after{content:"";position:absolute;inset:0;background:repeating-linear-gradient(0deg,transparent 0 3px,rgba(120,170,120,.035) 3px 5px);pointer-events:none}#camView{position:absolute;inset:0}.roomName{position:absolute;left:18px;top:12px;font-size:21px;z-index:2}.map{position:absolute;right:18px;bottom:18px;width:230px;height:220px;border:2px solid #4c5a4c;padding:8px}.room{position:absolute;border:2px solid #777;color:#aaa;font-size:10px;text-align:center;padding-top:7px;cursor:pointer;background:#111}.room.active{background:#315b31;border-color:#b9dcb9}.room.r1{left:88px;top:20px;width:54px;height:38px}.room.r2{left:88px;top:78px;width:54px;height:38px}.room.r3{left:30px;top:78px;width:54px;height:38px}.room.r4{left:146px;top:78px;width:54px;height:38px}.room.office{left:88px;top:160px;width:54px;height:38px}.static{position:absolute;inset:0;opacity:.12;background-image:radial-gradient(#fff 1px,transparent 1px);background-size:4px 4px;animation:noise .12s steps(2) infinite}@keyframes noise{50%{transform:translate(3px,-2px)}}
+#enemy{position:absolute;width:90px;height:160px;left:calc(50% - 45px);bottom:15%;display:none;filter:contrast(.8)}.rabbit{position:relative;width:100%;height:100%;background:linear-gradient(90deg,#4a3024,#a58b6e 48%,#453025);border-radius:45% 45% 12% 12%;box-shadow:inset 0 -30px #1a1715}.rabbit:before{content:"";position:absolute;width:30px;height:70px;left:-18px;top:-45px;border-radius:70% 70% 20% 20%;background:#6d5a4b;transform:rotate(-10deg);box-shadow:96px 10px #6d5a4b}.rabbit:after{content:"•  •";position:absolute;white-space:pre;top:34px;left:26px;font-size:24px;color:#e7ebd3;text-shadow:0 0 7px #fff}
+#overlay{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;flex-direction:column;background:#090a0a;z-index:10;text-align:center}#overlay h1{font-size:48px;margin:0 0 8px;text-shadow:3px 3px #3a3a3a}#overlay p{color:#aaa}#overlay button{margin-top:18px;border:2px solid #aaa;background:#151515;color:#eee;font:18px "Courier New";padding:14px 28px;cursor:pointer}
+#jumpscare{display:none;position:absolute;z-index:20;inset:0;background:#b9bdac;color:#111;align-items:center;justify-content:center;font-size:190px;font-weight:bold;text-shadow:-12px 9px #fff,12px -9px #777}
+@media(max-width:700px){.top{font-size:13px}.bars{width:100px}.switch{width:58px;height:68px}.map{transform:scale(.78);transform-origin:bottom right}.top{left:10px;right:10px}}
+</style></head>
+<body>
+<canvas id="c"></canvas>
+<div id="hud"><div class="top"><span>NIGHT <b id="night">1</b></span><span id="clock">12 AM</span></div><div class="bars"><div>POWER</div><div class="bar"><i id="powerBar"></i></div><div id="powerText">100%</div></div><button id="cameraBtn">CAMERA</button><div id="controls"><div id="leftDoor" class="switch"><span>LEFT DOOR</span><b></b></div><div id="leftLight" class="switch hot"><span>LEFT LIGHT</span><b></b></div></div></div>
+<div id="monitor" class="scan"><div id="camView"><div class="roomName" id="roomName">CAM 01 — SHOW STAGE</div><div class="static"></div><div id="enemy" class="rabbit"></div></div><div class="map"><div class="room r1 active" data-room="0">CAM 1</div><div class="room r2" data-room="1">CAM 2</div><div class="room r3" data-room="2">CAM 3</div><div class="room r4" data-room="3">CAM 4</div><div class="room office" data-room="4">YOU</div></div></div>
+<div id="overlay"><h1>FIVE NIGHTS</h1><p>A 3D survival shift</p><button id="start">START NIGHT</button></div><div id="jumpscare">?</div>
+<script>
+const canvas=document.getElementById('c'),ctx=canvas.getContext('2d');let W,H;
+function resize(){W=canvas.width=innerWidth;H=canvas.height=innerHeight}addEventListener('resize',resize);resize();
+let running=false,monitor=false,door=false,leftLight=false,power=100,stage=0,aiTime=0,winTime=0,cameraRoom=0,enemyPos=0,last=performance.now();
+const $=id=>document.getElementById(id);
+function office(t){
+ ctx.fillStyle='#090b0b';ctx.fillRect(0,0,W,H);let horizon=H*.58;
+ ctx.fillStyle='#16191a';ctx.fillRect(0,horizon,W,H-horizon);ctx.fillStyle='#242727';ctx.fillRect(0,horizon-200,W,200);
+ // back wall panels
+ ctx.fillStyle='#303336';for(let x=0;x<W;x+=Math.max(100,W/8)){ctx.fillRect(x,horizon-190,Math.max(95,W/8-8),190)}
+ // desk
+ ctx.fillStyle='#20201d';ctx.beginPath();ctx.moveTo(W*.18,horizon+50);ctx.lineTo(W*.82,horizon+50);ctx.lineTo(W*.88,H);ctx.lineTo(W*.12,H);ctx.fill();
+ ctx.fillStyle='#3b3831';ctx.fillRect(W*.28,horizon+20,W*.44,18);ctx.fillStyle='#111';ctx.fillRect(W*.36,horizon-25,W*.28,55);ctx.fillStyle='#647a60';ctx.fillRect(W*.37,horizon-20,W*.26,42);
+ // side door frames
+ ctx.fillStyle='#343638';ctx.fillRect(0,0,W*.08,H);ctx.fillRect(W*.92,0,W*.08,H);ctx.fillStyle='#171818';ctx.fillRect(W*.02,H*.05,W*.055,H*.82);ctx.fillRect(W*.925,H*.05,W*.055,H*.82);
+ if(leftLight){ctx.fillStyle='rgba(230,225,170,.55)';ctx.beginPath();ctx.moveTo(W*.08,H*.2);ctx.lineTo(W*.42,H*.35);ctx.lineTo(W*.42,H*.72);ctx.lineTo(W*.08,H*.82);ctx.fill();}
+ if(door){ctx.fillStyle='#252927';ctx.fillRect(0,H*.05,W*.17,H*.76);ctx.fillStyle='#555';for(let y=H*.13;y<H*.7;y+=38)ctx.fillRect(8,y,W*.14,6)}
+ // fan
+ ctx.save();ctx.translate(W*.62,horizon-90);ctx.fillStyle='#171818';ctx.beginPath();ctx.arc(0,0,55,0,7);ctx.fill();ctx.strokeStyle='#555';ctx.lineWidth=7;ctx.beginPath();ctx.arc(0,0,50,0,7);ctx.stroke();ctx.fillStyle='#252525';for(let i=0;i<3;i++){ctx.save();ctx.rotate(t*.0018+i*Math.PI*2/3);ctx.beginPath();ctx.ellipse(30,0,38,12,0,0,7);ctx.fill();ctx.restore()}ctx.restore();
+ // ceiling
+ ctx.fillStyle='#111';ctx.beginPath();ctx.moveTo(0,0);ctx.lineTo(W*.18,horizon-190);ctx.lineTo(W*.82,horizon-190);ctx.lineTo(W,0);ctx.fill();
+}
+function drawMonitor(){ctx.fillStyle='#111';ctx.fillRect(0,0,W,H);ctx.fillStyle='#252d27';ctx.fillRect(W*.05,H*.08,W*.9,H*.72);ctx.fillStyle='#3b493d';for(let x=0;x<W*.9;x+=35)ctx.fillRect(W*.05+x,H*.08,2,H*.72);
+ // stylized camera room
+ ctx.fillStyle='#0d100e';ctx.fillRect(W*.12,H*.16,W*.76,H*.55);
+ ctx.fillStyle='#46513f';ctx.fillRect(W*.15,H*.19,W*.7,H*.08);ctx.fillStyle='#1d211d';for(let x=0;x<5;x++)ctx.fillRect(W*.15+x*W*.17,H*.32,W*.12,H*.2);
+ if(cameraRoom<4){let x=W*.35+(cameraRoom%2)*W*.12,y=H*.25+(cameraRoom>1?H*.13:0);ctx.fillStyle='#7a6d5a';ctx.fillRect(x,y,W*.12,H*.22);ctx.fillStyle='#ddd';ctx.fillRect(x+W*.025,y+H*.05,8,8);ctx.fillRect(x+W*.075,y+H*.05,8,8)}
+ if(enemyPos===cameraRoom&&cameraRoom<4){$('enemy').style.display='block'}else $('enemy').style.display='none'}
+function draw(){office(performance.now());if(monitor)drawMonitor()}
+function loop(now){let dt=Math.min(40,now-last);last=now;if(running){stage+=dt/60000; $('clock').textContent=(stage<.16?'12 AM':stage<.33?'1 AM':stage<.50?'2 AM':stage<.66?'3 AM':stage<.83?'4 AM':'5 AM');if(stage>=1){win();return}aiTime+=dt;if(aiTime>2200){aiTime=0;let chance=.38+stage*.45;if(enemyPos<4&&Math.random()<chance)enemyPos++;else if(enemyPos>=4){if(!door)jumpscare();else enemyPos=2}}let drain=(door?1:0)+(leftLight?1:0)+(monitor?1.2:0);power-=drain*dt/90000;$('powerBar').style.width=Math.max(0,power)+'%';$('powerText').textContent=Math.ceil(power)+'%';if(power<=0){power=0;door=false;leftLight=false;monitor=false;$('monitor').style.display='none';$('leftDoor').className='switch';$('leftLight').className='switch hot'} }
+ draw();requestAnimationFrame(loop)}requestAnimationFrame(loop);
+function toggleDoor(){if(!running||power<=0)return;door=!door;$('leftDoor').classList.toggle('on',door)}
+function toggleLight(){if(!running||power<=0)return;leftLight=!leftLight;$('leftLight').classList.toggle('on',leftLight)}
+$('leftDoor').onclick=toggleDoor;$('leftLight').onclick=toggleLight;
+$('cameraBtn').onclick=()=>{if(!running||power<=0)return;monitor=!monitor;$('monitor').style.display=monitor?'block':'none';$('cameraBtn').textContent=monitor?'PUT DOWN':'CAMERA'};
+document.querySelectorAll('.room').forEach(r=>r.onclick=()=>{cameraRoom=+r.dataset.room;document.querySelectorAll('.room').forEach(a=>a.classList.remove('active'));r.classList.add('active');$('roomName').textContent=['CAM 01 — SHOW STAGE','CAM 02 — DINING','CAM 03 — WEST HALL','CAM 04 — STORAGE','YOU — OFFICE'][cameraRoom]});
+function start(){running=true;$('overlay').style.display='none';power=100;stage=0;enemyPos=0;door=false;leftLight=false;monitor=false;$('monitor').style.display='none';$('leftDoor').classList.remove('on');$('leftLight').classList.remove('on')}
+$('start').onclick=start;
+function jumpscare(){running=false;$('jumpscare').style.display='flex';setTimeout(()=>{$('jumpscare').style.display='none';lost()},900)}
+function lost(){$('overlay').style.display='flex';$('overlay').innerHTML='<h1>YOU DIED</h1><p>The night got you.</p><button id="retry">TRY AGAIN</button>'; $('retry').onclick=start}
+function win(){running=false;$('overlay').style.display='flex';$('overlay').innerHTML='<h1>6 AM</h1><p>You survived the night.</p><button id="retry">NIGHT 2</button>'; $('retry').onclick=()=>{document.getElementById('night').textContent='2';start()}}
+</script></body></html>
