@@ -1,0 +1,165 @@
+@font-face {
+  font-family: 'Press Start 2P';
+  src: url('./assets/fonts/PressStart2P.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'VT323';
+  src: url('./assets/fonts/VT323.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Pixelify Sans';
+  src: url('./assets/fonts/PixelifySans-Regular.ttf') format('truetype');
+  font-weight: 400;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Pixelify Sans';
+  src: url('./assets/fonts/PixelifySans-SemiBold.ttf') format('truetype');
+  font-weight: 600;
+  font-style: normal;
+  font-display: block;
+}
+@font-face {
+  font-family: 'Pixelify Sans';
+  src: url('./assets/fonts/PixelifySans-Bold.ttf') format('truetype');
+  font-weight: 700;
+  font-style: normal;
+  font-display: block;
+}
+
+:root {
+  color-scheme: dark;
+  --ink: #05050c;
+}
+
+* {
+  box-sizing: border-box;
+  -webkit-tap-highlight-color: transparent;
+}
+
+html,
+body {
+  margin: 0;
+  padding: 0;
+  width: 100%;
+  height: 100%;
+  overflow: hidden;
+  background: #030308;
+  overscroll-behavior: none;
+}
+
+body {
+  font-family: 'Pixelify Sans', 'VT323', monospace;
+  color: #fff8e7;
+  user-select: none;
+  -webkit-user-select: none;
+  touch-action: none;
+}
+
+#stage {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background:
+    radial-gradient(circle at 50% 45%, rgba(39, 33, 84, 0.28), transparent 55%),
+    #030308;
+  padding: env(safe-area-inset-top) env(safe-area-inset-right) env(safe-area-inset-bottom) env(safe-area-inset-left);
+}
+
+#game {
+  display: block;
+  outline: none;
+  touch-action: none;
+  background: #05050c;
+  box-shadow: 0 0 80px rgba(15, 12, 48, 0.85), 0 0 0 1px rgba(255, 244, 214, 0.06);
+  cursor: default;
+}
+
+#loading {
+  position: absolute;
+  inset: 0;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  background:
+    radial-gradient(circle at 50% 42%, rgba(41, 34, 92, 0.7), transparent 55%),
+    #05050c;
+  z-index: 10;
+  transition: opacity 0.5s ease, visibility 0.5s ease;
+}
+
+#loading.hidden {
+  opacity: 0;
+  visibility: hidden;
+  pointer-events: none;
+}
+
+.loading-star {
+  font-size: 28px;
+  color: #ffd36b;
+  animation: pulse 1.2s ease-in-out infinite;
+  text-shadow: 0 0 24px rgba(255, 196, 86, 0.8);
+}
+
+.loading-title {
+  font-family: 'Press Start 2P', monospace;
+  font-size: clamp(22px, 5vw, 38px);
+  letter-spacing: 0.14em;
+  color: #fff4d6;
+  text-shadow: 4px 4px 0 #1b1438;
+}
+
+.loading-sub {
+  font-family: 'VT323', monospace;
+  font-size: clamp(18px, 3vw, 24px);
+  color: #a99bd4;
+  letter-spacing: 0.08em;
+}
+
+.loading-bar {
+  margin-top: 6px;
+  width: min(240px, 55vw);
+  height: 6px;
+  background: #181430;
+  border: 2px solid #3a3267;
+}
+
+.loading-bar i {
+  display: block;
+  width: 45%;
+  height: 100%;
+  background: linear-gradient(90deg, #ffd36b, #ff8a5c);
+  animation: slide 0.9s ease-in-out infinite alternate;
+}
+
+@keyframes pulse {
+  0%, 100% { transform: scale(1); opacity: 0.8; }
+  50% { transform: scale(1.25) rotate(18deg); opacity: 1; }
+}
+
+@keyframes slide {
+  from { transform: translateX(-20%); }
+  to { transform: translateX(150%); }
+}
+
+noscript {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: #05050c;
+  color: #fff4d6;
+  z-index: 20;
+}

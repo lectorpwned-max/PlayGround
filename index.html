@@ -1,0 +1,24 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+  <meta name="theme-color" content="#05050c" />
+  <meta name="description" content="UNDERFALL: THE LAST PAGE — an Undertale-inspired bullet-hell boss fight. Talk, joke, remember, or fight your way past Nyx, Keeper of the Final Draft." />
+  <title>UNDERFALL — The Last Page</title>
+  <link rel="stylesheet" href="./styles.css" />
+</head>
+<body>
+  <main id="stage" aria-label="UNDERFALL: The Last Page game">
+    <canvas id="game" width="1280" height="720" tabindex="0" aria-label="Game canvas. Use arrow keys or WASD to move, Z or Enter to confirm, X to go back, M to mute."></canvas>
+    <div id="loading" role="status">
+      <div class="loading-star">✦</div>
+      <div class="loading-title">UNDERFALL</div>
+      <div class="loading-sub">opening the Archive…</div>
+      <div class="loading-bar"><i></i></div>
+    </div>
+  </main>
+  <noscript>This game needs JavaScript enabled to play.</noscript>
+  <script type="module" src="./src/game.js"></script>
+</body>
+</html>
